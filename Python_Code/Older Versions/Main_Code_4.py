@@ -45,7 +45,7 @@ if 'is_running' not in st.session_state:
 # 3. SIDEBAR CONTROL PANEL
 # ==========================================
 st.sidebar.header("⚙️ System Control")
-serial_port = st.sidebar.text_input("COM Port", value="COM6")
+serial_port = st.sidebar.text_input("COM Port", value="COM3")
 baud_rate = st.sidebar.selectbox("Baud Rate", [115200, 9600, 57600], index=0)
 
 st.sidebar.markdown("---")
@@ -123,10 +123,6 @@ def get_transient_fig(df):
     fig.add_trace(go.Scatter(x=df['time_s'], y=df['power_W'], name='Power (W)', mode='lines',
                              line=dict(color='#FF0055', width=2)), secondary_y=True)
     fig.update_layout(title="Transient Response", template="plotly_dark", height=350, margin=dict(l=0, r=0, t=40, b=0))
-
-    fig.update_yaxes(title_text="Thrust (g)", secondary_y=False)
-    fig.update_yaxes(title_text="Power (W)", secondary_y=True)
-
     return fig
 
 
@@ -137,10 +133,6 @@ def get_electrical_fig(df):
     fig.add_trace(go.Scatter(x=df['time_s'], y=df['voltage'], name='Voltage (V)', mode='lines',
                              line=dict(color='#B300FF', width=2)), secondary_y=True)
     fig.update_layout(title="Electrical Health", template="plotly_dark", height=350, margin=dict(l=0, r=0, t=40, b=0))
-
-    fig.update_yaxes(title_text="Current (A)", secondary_y=False)
-    fig.update_yaxes(title_text="Voltage (V)", secondary_y=True)
-
     return fig
 
 
