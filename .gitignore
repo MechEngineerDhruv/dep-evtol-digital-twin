@@ -1,0 +1,18 @@
+# Python virtual environments & caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# IDE & OS metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local telemetry exports & secrets
+dep_telemetry_*.csv
+dep_full_telemetry_*.csv
+dep_snapshot_*.csv
+.env

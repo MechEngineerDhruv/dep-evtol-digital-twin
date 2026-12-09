@@ -1,21 +1,51 @@
-# 🚁 Digital Twin Framework for Real-Time Rotor Thrust & Power Monitoring in DEP Systems
+# 🚁 Digital Twin Framework for Real-Time Rotor Thrust, Power & 3D Thermal Monitoring in DEP Systems
 
 <div style="display: flex; align-items: flex-start; gap: 10px;">
   <img src="Full-Assembly-Rendering.jpg" width="400" alt="DEP Digital Twin Test Rig">
-  <img src="test-stand.jpg" width="400" alt="Second Test Rig">
+  <img src="test-stand.jpg" width="400" alt="Physical DEP Thrust Stand">
 </div>
 
-A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate Distributed Electric Propulsion (DEP) units for Electric Vertical Takeoff and Landing (eVTOL) aircraft. Built upon the **ISO 23247 reference architecture**, this framework links a 100% 3D-printed horizontal cantilever thrust stand to a Python analytics engine and Ansys Twin Builder for live aerodynamic profiling, Reduced Order Model (ROM) co-simulation, and multi-rotor scaling.
+A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate Distributed Electric Propulsion (DEP) units for Electric Vertical Takeoff and Landing (eVTOL) aircraft. Built upon the **ISO 23247 reference architecture**, this framework links a 100% 3D-printed horizontal cantilever thrust stand to a multi-threaded Python analytics engine, an exact-CAD 3D thermal solver, and Ansys Twin Builder over MQTT.
 
 ---
 
 ## ⚡ Key Engineering Highlights
 
-- **Bidirectional Cyber-Physical Loop:** Streams synchronized 50Hz thrust and electrical telemetry (Uplink) while sending live JSON throttle, tare, and calibration commands back to the physical motor without lagging the UI. Includes persistent cached serial objects to prevent Windows COM port `PermissionError 13` locks.
-- **Ansys Twin Builder Co-Simulation via MQTT:** A background thread-safe MQTT bridge (Mosquitto) streams physical telemetry to Ansys Twin Builder, which returns real-time Reduced Order Model (ROM) predictions (e.g., motor temperature and theoretical thrust) directly to the Streamlit dashboard.
-- **Custom 32A Hardware Modification (`R100` → `R010`):** Replaces the factory 0.1Ω shunt resistor on the CJMCU-219 (INA219) module with a **0.01Ω 3W SMD2512 sense resistor**, reducing thermal dissipation at 15A from 22.5W to 2.25W and expanding the current ceiling from 3.2A to 32A.
-- **100% 3D-Printed Horizontal Cantilever Rig:** Custom CAD-designed PLA Bottom Stand (`60x60mm` base) and horizontal Motor Mount eliminate metallic frame resonance and apply thrust perpendicular to the 5kg load cell for clean cantilever bending measurements.
-- **Automated Missions & Seaborn Stats:** Features a pre-programmed Autonomous Hover Cycle state machine for hands-free testing, alongside a live 1-FPS Seaborn correlation heatmap and regression statistical suite.
+- **Zero-Lag 50 Hz Background I/O Architecture (`Python_Code/Main_Code_17.py`):** Decouples USB Serial uplink/downlink, MQTT publishing, and thermal physics into a persistent background OS thread (`TelemetryEngine`), while multi-rate Streamlit `@st.fragment` views update 2D Plotly charts (4–5 FPS), the 3D CAD thermal mesh (1 FPS), and Seaborn statistics (0.5 FPS) independently using in-place figure mutation (<1 ms/frame) and static widget keys.
+- **Exact-CAD 3D Thermal Digital Twin & 55 °C PLA Safety Monitor:** Steps a real-time 2-node **Lumped-Parameter Thermal Network (LPTN)** on every 50 Hz ESP32 packet to compute stator winding, rotor bell, and PLA mount temperatures. Maps live gradients onto uploaded `.stl`/`.obj` CAD geometry (`go.Mesh3d`) using an Ansys-style **Turbo** colormap on a white canvas, with independent 6-DOF motor/mount alignment controls and two-stage thermal warnings (**48 °C Caution / 55 °C Critical**) to protect the PLA mount below its glass transition temperature ($T_g \approx 60\,^\circ\text{C}$).
+- **8-Tab Settings Bar + Split-Screen UI + Pinned Safety Controls:** Replaces the narrow sidebar with a permanently pinned **🚨 EMERGENCY STOP / Start / Stop** bar and 8 dedicated horizontal tabs (*Flight & Mission*, *ESP32 Serial*, *MQTT Broker*, *Ansys ROM Feedback*, *Load Cell Calibration*, *CAD Assembly*, *Thermal & Stats*, *Data & Export*) above a side-by-side workspace (Left: 2×2 Plotly + Seaborn | Right: Live 3D CAD Thermal Viewer).
+- **Dual-Buffer Lossless Telemetry Logging:** Drives fast live time-series charts from a rolling 200-sample (~4 s) window while simultaneously archiving 100% of 50 Hz samples (including LPTN temperatures) to an unbounded full-run log with deferred CSV export and strided full-sweep regression curves.
+- **Ansys Twin Builder Co-Simulation via MQTT:** Streams live ESP32 telemetry to Mosquitto (`evtol/rotor1/telemetry`) and ingests Ansys Reduced Order Model (ROM) predictions (`evtol/rotor1/predictions`) asynchronously into the dedicated **🔮 Ansys ROM Feedback** tab.
+- **Custom 32A Hardware Modification (`R100` → `R010`):** Replaces the factory 0.1 Ω shunt resistor on the CJMCU-219 (INA219) with a **0.01 Ω 3W SMD2512 sense resistor**, cutting shunt heat dissipation by 10× (22.5 W → 2.25 W at 15 A) and raising the current ceiling from 3.2 A to 32 A.
+- **Automated Mission Profiling & 8-Rotor eVTOL Extrapolation:** Executes a 22-second hands-free hover cycle (Spool-up → Peak Climb → Sustained Hover → Descent → Disarm) while fitting live 2nd-degree polynomial thrust/efficiency curves and extrapolating single-rotor lift and power to an 8-rotor eVTOL airframe.
+
+---
+
+## 📁 Repository Structure
+
+```text
+dep-evtol-digital-twin/
+├── 3D_Model/                                    # Fusion 360 (.f3d/.f3z), STEP, SolidWorks & STL CAD files
+│   ├── Full Assembly.f3z / Full Assembly.step
+│   ├── BLDC Motor A2212.f3d / .step
+│   ├── Motor Mount.f3d / Motor Mount.stl        # Horizontal PLA motor mount (uploadable to 3D thermal twin)
+│   └── Bottom Stand.f3z / Bottom Stand.stl
+├── Arduino_Code/
+│   ├── DTI_Main_Code_ESP32_New/                 # Latest ESP32 Core v3.x.x edge firmware (50 Hz JSON + R010 10x scaling)
+│   ├── Load_Cell_Calibration/                   # Standalone HX711 calibration utility sketch
+│   └── ...                                      # Legacy ESP32 / ESP8266 reference sketches
+├── Drawings/                                    # Engineering drawings (PDF/PNG) & load cell mechanical diagrams
+├── Python_Code/
+│   ├── Main_Code_17.py                          # Latest zero-lag real-time dashboard (50 Hz thread + 3D CAD + 8 tabs)
+│   ├── Main_Code_16.py                          # Previous single-thread tabbed split-view release
+│   └── Main_Code_1.py ... Main_Code_15.py       # Iterative development milestones
+├── Schematics/                                  # Main Schematic DTI (PDF/PNG), ESP32 pinouts & load cell wiring
+├── Full-Assembly-Rendering.jpg
+├── Main_Schematic_2026-10-10.jpg
+├── test-stand.jpg
+├── requirements.txt                             # Full Python dependency manifest
+└── README.md
+```
 
 ---
 
@@ -25,21 +55,21 @@ A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate 
 | :--- | :--- |
 | **Microcontroller** | ESP32-WROOM-32 38-Pin Dual-Core Development Board |
 | **Propulsion** | A2212 1000KV BLDC Outrunner Motor + 30A ESC + 1045 Propeller |
-| **Power Supply** | 12V 25A (300W) Industrial SMPS (AC Grounded) |
-| **Safety** | 20A 12V Heavy-Duty Illuminated Toggle Switch (with safety cover) |
+| **Power Supply** | 12V 25A (300W) Industrial SMPS (AC Earth Grounded) + 12AWG Silicone Leads |
+| **Hardware Safety** | 20A 12V Heavy-Duty Illuminated Toggle Switch (with safety cover) |
 | **Thrust Sensing** | 5kg Straight-Bar Aluminum Load Cell (`80x12.7x12.7mm`) + HX711 24-Bit ADC |
-| **Power Sensing** | CJMCU-219 (INA219) I2C Sensor (Modified with 0.01Ω 3W SMD2512 Shunt) |
-| **Structure** | Custom FDM 3D-Printed PLA Bottom Stand & Cantilever Motor Mount |
+| **Power Sensing** | CJMCU-219 (INA219) I2C Sensor (Modified with `0.01Ω` 3W SMD2512 Shunt) |
+| **Structure** | Custom FDM 3D-Printed PLA Bottom Stand (`60x60mm` base) & Cantilever Motor Mount |
 
 ### Pinout & Wiring Configuration
 
 ![Schematic](Main_Schematic_2026-10-10.jpg)
 
 ```text
-[AC Mains Wall Power] 
-   ├── Live (L), Neutral (N), & Earth (E) ──► [12V 25A SMPS Input] (Earth required for safety/EMI reduction)
+[AC Mains Wall Power]
+   ├── Live (L), Neutral (N), & Earth (E) ──► [12V 25A SMPS Input] (Earth required for safety & EMI filtering)
 
-[12V 25A SMPS Output] 
+[12V 25A SMPS Output]
    ├── V+ (12AWG) ──► [20A Toggle Switch Pin 1] ──► [Switch Pin 2] ──► [INA219 VIN+] ──► [INA219 VIN-] ──► [30A ESC V+]
    └── V- (12AWG) ────────────────┬────────────────────────────────────────────────────────────────────────► [30A ESC V-]
                                   └──► [20A Toggle Switch Pin 3] (LED Ground)                                   │
@@ -57,53 +87,47 @@ A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate 
 
 # 🛠️ Complete Build, Wiring & Execution Guide
 
-Follow this end-to-end step-by-step guide to assemble the physical test stand, wire the high-current and 3.3V logic circuits, flash the ESP32 edge firmware, and run the live Digital Twin analytics engine.
-
----
-
 ## Phase 1: Current Sensor Hardware Modification (`R100` → `R010`)
 
-Before wiring the power rail, the stock **INA219 DC Current Sensor Module** must be modified to handle the high current draw (12A–15A+) of the A2212 BLDC motor without thermal burnout.
+Before wiring the power rail, modify the stock **INA219** module to handle the 12A–15A+ peak current of the A2212 BLDC motor without thermal burnout:
 
-1. **Locate the Factory Shunt:** Secure the CJMCU-219 (`INA219`) module in a PCB holder and identify the surface-mount `R100` (0.1 Ω) shunt resistor across the `VIN+` and `VIN-` pads.
-2. **Desolder the `R100` Resistor:** Apply flux to both pads of the `R100` resistor and remove it using a hot-air rework station or a wide chisel-tip soldering iron. Clean the pads with solder wick.
-3. **Solder the `R010` Sense Resistor:** Position a **0.01 Ω (R010) 3W SMD2512 sense resistor** across the pads and solder both ends to form solid thermal fillets. This reduces heat dissipation by 10x ($P = I^2R$) and raises the readable current limit from 3.2A to **32A**.
-4. **Verify Continuity:** Use a digital multimeter in continuity/resistance mode across `VIN+` and `VIN-` to confirm a clean joint and ensure no adjacent I2C pins are bridged.
+1. **Locate the Factory Shunt:** Identify the surface-mount `R100` (0.1 Ω) shunt resistor across `VIN+` and `VIN-` on the CJMCU-219 board.
+2. **Desolder `R100`:** Apply flux and remove the factory shunt using a hot-air station or wide chisel-tip soldering iron, then clean the pads with solder wick.
+3. **Solder `R010`:** Install a **0.01 Ω (`R010`) 3W SMD2512 sense resistor** with solid thermal fillets. This lowers shunt power dissipation by 10× ($P = I^2 R$) and expands the measurable current range to **32A**.
+4. **Verify Continuity:** Check across `VIN+` and `VIN-` with a multimeter and confirm no adjacent I2C pins (`SDA`, `SCL`, `VCC`, `GND`) are bridged.
 
 ---
 
 ## Phase 2: 3D-Printed Mechanical Cantilever Assembly
 
-All structural components are 3D-printed in **PLA** (50%+ infill recommended) to dampen high-frequency motor vibrations and apply horizontal thrust perpendicular to the load cell.
+All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp motor vibration and apply thrust perpendicular to the 5kg straight-bar load cell. STL and Fusion 360 source files are located in `3D_Model/`.
 
-1. **Anchor the Bottom Stand:** Place the 3D-printed PLA **Bottom Stand** on the edge of a sturdy workbench and clamp it down using heavy-duty C-clamps.
-2. **Mount the Load Cell (Fixed Base End):** Insert the lower end of the `80mm` **Load Cell** vertically into the rectangular pocket of the Bottom Stand. Align the lower holes and secure tightly using two **M4x25 bolts** and two **M4 hex nuts**.
-3. **Attach the Horizontal Motor Mount (Floating End):** Fit the square sleeve of the PLA **Motor Mount** over the upper floating end of the vertical load cell. Secure it using two **M5x30 bolts** and two **M5 hex nuts**.
-4. **Mount the BLDC Motor:** Bolt the **A2212 1000KV BLDC motor** sideways onto the circular face of the Motor Mount using the `Ø3mm` mounting holes.
+1. **Anchor the Bottom Stand:** Clamp `3D_Model/Bottom Stand.stl` securely to the edge of a sturdy workbench using heavy-duty C-clamps.
+2. **Mount the Load Cell (Fixed End):** Insert the lower end of the `80mm` load cell vertically into the Bottom Stand pocket and fasten with two **M4×25 bolts** and **M4 hex nuts**.
+3. **Attach the Horizontal Motor Mount (Floating End):** Slip `3D_Model/Motor Mount.stl` over the floating upper end of the load cell and fasten with two **M5×30 bolts** and **M5 hex nuts**.
+4. **Mount the BLDC Motor:** Bolt the **A2212 1000KV motor** horizontally onto the circular face of the PLA Motor Mount using the Ø3 mm mounting holes.
 
 > [!IMPORTANT]
-> **Do NOT attach the 1045 propeller yet.** Complete all electrical wiring and initial ESC arming checks with an unloaded motor shaft first.
+> **Do NOT attach the 1045 propeller yet.** Complete all electrical wiring, EMI verification, and ESC arming checks with an unloaded shaft first.
 
 ---
 
-## Phase 3: High-Current, Safety Switch & 3.3V Logic Wiring
+## Phase 3: High-Current, Safety Switch & EMI-Resistant Logic Wiring
 
-1. **AC Mains Power (SMPS Input):** Ensure Live (L), Neutral (N), and **Earth/Ground** are connected to your SMPS. Earth is mandatory to prevent the aluminum chassis from becoming live and to filter ESC PWM noise.
-2. **High-Current Power Path (12AWG) & Toggle Switch:**
-   * Break the Positive 12V line with the **20A Toggle Switch**. Connect SMPS `V+` to the switch Input, and the switch Output to INA219 `VIN+`. 
-   * Connect the third offset pin on the toggle switch to the SMPS `V-` Ground rail to enable the red LED tip illumination.
-   * Route INA219 `VIN-` to the `ESC 30A` positive input. Connect the SMPS `V-` directly to the ESC negative input.
+1. **AC Mains Power (SMPS Input):** Connect Live (L), Neutral (N), and **Earth (E)** to the 12V 25A SMPS. Earth grounding is required for electrical safety and PWM switching-noise suppression.
+2. **High-Current Power Path (12AWG) & Safety Switch:**
+   - Route SMPS `V+` through the **20A Illuminated Toggle Switch** (`Pin 1` → `Pin 2`), then to `INA219 VIN+` → `INA219 VIN-` → `30A ESC V+`.
+   - Connect the switch's third offset LED ground pin (`Pin 3`) to SMPS `V-`.
+   - Route SMPS `V-` directly to `30A ESC V-`.
 3. **3.3V Logic Power & Common Ground:**
-   * Connect `3V3` on the 38-pin ESP32 to `VCC` on the `HX711` and `INA219`.
-   * Tie `GND` on the ESP32 to `GND` on the sensors and `-ve` on the `ESC` to establish a common ground reference.
+   - Power `HX711 VCC` and `INA219 VCC` strictly from the ESP32 `3V3` rail.
+   - Tie `ESP32 GND`, `HX711 GND`, `INA219 GND`, and `ESC -ve` to a single common ground reference.
 
 > [!CAUTION]
-> **Isolate the ESC 5V BEC (`+ve`):** Leave Pin 5 (`+ve` / `+5V`) on the `ESC 30A` completely disconnected. The ESP32 operates strictly at **3.3V logic**; 5V will permanently damage the microcontroller.
+> **Isolate the ESC 5V BEC (`+ve`):** Leave the `+5V` BEC wire on the 30A ESC completely disconnected. The ESP32 uses **3.3V logic**; feeding 5V into the sensors or GPIO pins will permanently damage the board.
 
-4. **Sensor Data Connections:**
-   * **ESC Signal:** Connect to `GPIO18`.
-   * **HX711:** `DT` to `GPIO4`, `SCK` to `GPIO5`.
-   * **INA219:** `SDA` to `GPIO21`, `SCL` to `GPIO22`.
+> [!TIP]
+> **EMI Isolation for the Load Cell:** Keep the four analog load cell wires (`E+`, `E-`, `A+`, `A-`) at least **5–10 cm away** from the 12V power leads and ESC motor phase wires. Mount the HX711 close to the load cell, twist the `A+/A-` and `E+/E-` wire pairs tightly, and cross power cables at 90° if a crossover is unavoidable.
 
 ---
 
@@ -114,44 +138,59 @@ All structural components are 3D-printed in **PLA** (50%+ infill recommended) to
    git clone https://github.com/MechEngineerDhruv/dep-evtol-digital-twin.git
    cd dep-evtol-digital-twin
    ```
-2. **Configure the Arduino IDE:** Select **ESP32 Dev Module** (Core v3.x.x required for the updated LEDC API).
-3. **Install Libraries:** `Adafruit INA219`, `HX711_ADC`, and `ArduinoJson` (v6.x).
-4. **Flash:** Upload the firmware. Close the Arduino Serial Monitor completely when done to free the `COM` port.
+2. **Open Latest Firmware:** Open `Arduino_Code/DTI_Main_Code_ESP32_New/DTI_Main_Code_ESP32_New.ino` in the Arduino IDE.
+3. **Select Board & Core:** Install **esp32** by Espressif Systems (**v3.x.x**, required for the `ledcAttach(ESC_PIN, 50, 16)` API) and select **ESP32 Dev Module**.
+4. **Install Required Arduino Libraries:** `Adafruit INA219`, `HX711_ADC`, and `ArduinoJson` (v6.x).
+5. **Upload & Free Port:** Flash the ESP32 (hold **BOOT** if `Connecting...` stalls), then close the Arduino Serial Monitor completely so the `COM` port is free for Python.
 
 ---
 
-## Phase 5: Digital Twin Software Setup (Python, MQTT, & Ansys)
+## Phase 5: Python Digital Twin Setup (Streamlit, 3D CAD & MQTT)
 
-1. **Install Python Dependencies:**
+1. **Create & Activate a Virtual Environment (Recommended):**
    ```bash
-   pip install streamlit pyserial pandas numpy plotly seaborn paho-mqtt
+   python -m venv venv
+   # Windows PowerShell:
+   venv\Scripts\activate
+   # macOS / Linux:
+   source venv/bin/activate
    ```
-2. **Start the MQTT Broker:** Ensure **Eclipse Mosquitto** is running in the background. If running Ansys Twin Builder on a separate PC via Ethernet/Tailscale, ensure your `mosquitto.conf` includes `listener 1883 0.0.0.0` and `allow_anonymous true`.
-3. **Start the Analytics Engine:**
+2. **Install Dependencies:**
    ```bash
-   streamlit run app.py
+   pip install --upgrade -r requirements.txt
    ```
+   *(If upgrading an existing environment from NumPy 1.x to 2.x, run `pip install --upgrade numpy scipy pandas seaborn` inside `venv` to avoid binary incompatibility errors.)*
+3. **Optional — Start MQTT Broker for Ansys Co-Simulation:** Start **Eclipse Mosquitto** locally (port `1883`). For multi-PC Ansys Twin Builder co-simulation over LAN/Tailscale, configure `mosquitto.conf` with `listener 1883 0.0.0.0` and `allow_anonymous true`. The dashboard automatically degrades to local Python thermal mode if Mosquitto is offline.
+4. **Launch the Real-Time Dashboard:**
+   ```bash
+   streamlit run Python_Code/Main_Code_17.py
+   ```
+   *(On Windows without activating `venv`, run `venv\Scripts\streamlit.exe run Python_Code\Main_Code_17.py`.)*
 
 ---
 
-## Phase 6: Calibration & Live Testing Protocol
+## Phase 6: Calibration, CAD Alignment & Live Testing Protocol
 
-### Step 1: Dry Run & ESC Arming (No Propeller)
-1. With the 1045 propeller **removed**, plug in the ESP32 USB and power the 12V SMPS.
-2. **Arm the Motor:** Flip the 20A toggle switch ON (red tip illuminates). Wait 3 seconds for the ESC's 3-beep chime and long solid arming tone.
-3. In Streamlit, enter your COM port and hit **🔌 Connect to ESP32**, verify your MQTT Broker, and click **▶️ Start Link**.
-4. Test the slider gently to ensure the motor spins, then return to 1000 PWM.
+### Step 1: Dry Run & EMI Check (No Propeller)
+1. Confirm the 1045 propeller is **removed**, plug in the ESP32 USB, and power the 12V SMPS.
+2. Flip the **20A Toggle Switch ON** and wait 3 seconds for the ESC 3-beep initialization chime (`1000 µs` arming signal).
+3. Open the **⚙️ ESP32 Serial** tab, enter your `COM` port (`115200` baud), and click **🔌 Connect to ESP32**.
+4. Click **▶️ Start Link** in the pinned top bar and verify the status badge climbs to **`🟢 ~50 Hz`** with steady `~12.0 V` and `0.00 A`.
+5. Slowly raise **Throttle Override (PWM)** in **✈️ Flight & Mission** up to `1800 µs` with no propeller attached—verify motor spin and confirm thrust stays within **±1–2 g** of zero (verifying EMI isolation), then return to `1000 µs`.
 
-### Step 2: Load Cell Calibration
-1. With the motor stopped, click **Zero / Tare Scale**. Wait 2 seconds.
-2. Enter your predetermined empirical load cell multiplier into the **Calibration Factor** input box (use a negative value if forward thrust reads negatively due to cantilever orientation).
+### Step 2: Load Cell Calibration & Exact CAD Setup
+1. With the motor stopped (`1000 µs`), open **⚖️ Load Cell Calibration**, click **⚖️ Zero / Tare Scale**, and enter your empirical HX711 calibration factor (negate the sign if forward tractor pull registers negatively).
+2. Open **🧩 CAD Assembly (.STL)** and upload your motor `.stl` and `3D_Model/Motor Mount.stl` (or place `motor.stl` and `pla_mount.stl` in the working directory for auto-detection). Use the independent **Rot X/Y/Z** and **Off X/Y/Z** controls to seat the motor flush against the circular PLA flange—the conductive heat-soak gradient automatically locks onto the aligned contact face.
 
 ### Step 3: Propeller Installation (Tractor Configuration)
-1. Flip the 20A switch **OFF**.
-2. Mount the 1045 propeller with numbers facing **outward** (away from the stand). Verify rotation pulls air backward over the mount to capture realistic aerodynamic downwash blockage.
+1. Flip the **20A Toggle Switch OFF** and click **⏹️ Stop Link**.
+2. Mount the **1045 propeller** with printed markings facing **outward** (away from the vertical stand) so prop-wash blows backward over the PLA mount. *(Swap any two motor phase leads if airflow reverses.)*
 
-### Step 4: Digital Twin Co-Simulation & Dashboard
-1. Hit **▶️ Start Link**. Ensure Ansys Twin Builder is running on the network to populate the ROM Co-Sim KPIs.
-2. **Manual Sweeps:** Step the Throttle slider to generate a live 2nd-degree NumPy regression curve and Seaborn multi-variate statistical heatmaps. 
-3. **Autonomous Missions:** Click **▶️ Run Hover Cycle Test** to watch the Python state-machine autonomously execute a Spool-up ➔ Hover ➔ Descent sequence while predicting 8-Rotor eVTOL lifting capacities.
-4. **Emergency E-Stop:** If extreme resonance occurs, slap the 20A Toggle Switch down or hit the **🚨 EMERGENCY STOP** button in the UI to instantly kill the motor.
+### Step 4: Live Sweeps, Autonomous Hover Mission & Full-Run Export
+> [!WARNING]
+> Confirm the `60×60 mm` PLA base is C-clamped tightly to the workbench and stand clear of the propeller rotational plane before energizing the SMPS.
+
+1. Flip the 20A switch ON and click **▶️ Start Link**.
+2. **Manual Sweeps / Autonomous Hover:** Step the PWM slider or click **🤖 Run Hover Cycle Test** in **✈️ Flight & Mission** to profile real-time thrust, electrical health, 2nd-degree aerodynamic regression curves, 8-rotor eVTOL projections, and live 3D CAD motor/mount temperatures simultaneously.
+3. **Thermal & Emergency Protection:** Monitor the top PLA thermal alert banner (**48 °C Caution / 55 °C Critical**). If excessive vibration or overheating occurs, slap the physical **20A Toggle Switch OFF** or click the pinned red **🚨 EMERGENCY STOP** button to immediately flush a `1000 µs` disarm packet.
+4. **Full-Run Analysis & CSV Export:** Click **⏹️ Stop Link** to render the complete recorded dataset in the Seaborn correlation heatmap & 95% confidence-band regression plots, then open **💾 Data & Export** to download the full lossless 50 Hz CSV log.

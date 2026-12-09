@@ -1,5 +1,10 @@
-streamlit
+streamlit>=1.37
+paho-mqtt>=2.0
 pyserial
 pandas
 numpy
+scipy
 plotly
+seaborn
+matplotlib
+trimesh
