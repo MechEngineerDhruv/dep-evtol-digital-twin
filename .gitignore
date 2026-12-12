@@ -16,3 +16,9 @@ dep_telemetry_*.csv
 dep_full_telemetry_*.csv
 dep_snapshot_*.csv
 .env
+
+# gemini-cli settings
+.gemini/
+
+# GitHub App credentials
+gha-creds-*.json

@@ -1,7 +1,10 @@
+nicegui>=2.0.0
+pywebview>=5.0
 streamlit>=1.37
 paho-mqtt>=2.0
 pyserial
 pandas
+pyarrow>=16.0.0
 numpy
 scipy
 plotly

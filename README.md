@@ -11,10 +11,11 @@ A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate 
 
 ## ⚡ Key Engineering Highlights
 
-- **Zero-Lag 50 Hz Background I/O Architecture (`Python_Code/Main_Code_17.py`):** Decouples USB Serial uplink/downlink, MQTT publishing, and thermal physics into a persistent background OS thread (`TelemetryEngine`), while multi-rate Streamlit `@st.fragment` views update 2D Plotly charts (4–5 FPS), the 3D CAD thermal mesh (1 FPS), and Seaborn statistics (0.5 FPS) independently using in-place figure mutation (<1 ms/frame) and static widget keys.
-- **Exact-CAD 3D Thermal Digital Twin & 55 °C PLA Safety Monitor:** Steps a real-time 2-node **Lumped-Parameter Thermal Network (LPTN)** on every 50 Hz ESP32 packet to compute stator winding, rotor bell, and PLA mount temperatures. Maps live gradients onto uploaded `.stl`/`.obj` CAD geometry (`go.Mesh3d`) using an Ansys-style **Turbo** colormap on a white canvas, with independent 6-DOF motor/mount alignment controls and two-stage thermal warnings (**48 °C Caution / 55 °C Critical**) to protect the PLA mount below its glass transition temperature ($T_g \approx 60\,^\circ\text{C}$).
-- **8-Tab Settings Bar + Split-Screen UI + Pinned Safety Controls:** Replaces the narrow sidebar with a permanently pinned **🚨 EMERGENCY STOP / Start / Stop** bar and 8 dedicated horizontal tabs (*Flight & Mission*, *ESP32 Serial*, *MQTT Broker*, *Ansys ROM Feedback*, *Load Cell Calibration*, *CAD Assembly*, *Thermal & Stats*, *Data & Export*) above a side-by-side workspace (Left: 2×2 Plotly + Seaborn | Right: Live 3D CAD Thermal Viewer).
-- **Dual-Buffer Lossless Telemetry Logging:** Drives fast live time-series charts from a rolling 200-sample (~4 s) window while simultaneously archiving 100% of 50 Hz samples (including LPTN temperatures) to an unbounded full-run log with deferred CSV export and strided full-sweep regression curves.
+- **Standalone Zero-Flicker Desktop App (`Python_Code/Main_Code_19_NiceGUI.py` — Recommended):** Wraps an event-driven **NiceGUI** (FastAPI + Vue/Quasar WebSocket) dashboard inside a native Windows `pywebview` (Edge WebView2) 1600×950 window with zero browser chrome and native CSV downloads. Eliminates script reruns and opacity flashing by updating KPIs in-place and driving all 2D charts and the 3D CAD viewer strictly via `Plotly.restyle()` / `Plotly.relayout()` deltas (3D CAD sends STL triangles **once** on load and streams **only** per-vertex temperatures live).
+- **Zero-Lag 50 Hz Background I/O Architecture (`TelemetryEngine`):** Decouples USB Serial uplink/downlink, MQTT publishing, and thermal physics into a persistent background OS thread across all v18/v19 builds (`Main_Code_19_NiceGUI.py`, `Main_Code_18_NiceGUI.py`, and the collision-free 2-fragment Streamlit build `Main_Code_18.py`). Slider drags, tab switches, or CSV exports never drop hardware packets.
+- **Exact-CAD 3D Thermal Digital Twin & 55 °C PLA Safety Monitor:** Steps a real-time 2-node **Lumped-Parameter Thermal Network (LPTN)** on every 50 Hz ESP32 packet to compute stator winding, rotor bell, and PLA mount temperatures. Maps live gradients onto auto-detected or uploaded `.stl`/`.obj` CAD geometry (`Mesh3d`) using an explicit 15-stop Ansys/Google **Turbo** colorscale on a white canvas, with automatic NumPy voxel mesh decimation ($\le 3,500$ triangles/part for WebGL stability), independent 6-DOF motor/mount alignment controls, and two-stage thermal warnings (**48 °C Caution / 55 °C Critical**) to protect the PLA mount below its glass transition temperature ($T_g \approx 60\,^\circ\text{C}$).
+- **8-Tab Settings Bar + Draggable Split-Screen UI + Pinned Safety Controls:** Features a permanently pinned **🚨 EMERGENCY STOP / Start / Stop** header and 8 dedicated horizontal tabs (*Flight & Mission*, *ESP32 Serial*, *MQTT Broker*, *Ansys ROM Feedback*, *Load Cell Calibration*, *CAD Assembly*, *Thermal & Stats*, *Data & Export*) above a side-by-side workspace (Left: 2×2 Plotly + Seaborn | Right: Live 3D CAD Thermal Viewer).
+- **Dual-Buffer Lossless Telemetry Logging:** Drives fast live time-series charts from a rolling 150-sample (~3 s) window while simultaneously archiving 100% of 50 Hz samples (including LPTN temperatures) to an unbounded full-run log with instant CSV export and strided full-sweep regression curves.
 - **Ansys Twin Builder Co-Simulation via MQTT:** Streams live ESP32 telemetry to Mosquitto (`evtol/rotor1/telemetry`) and ingests Ansys Reduced Order Model (ROM) predictions (`evtol/rotor1/predictions`) asynchronously into the dedicated **🔮 Ansys ROM Feedback** tab.
 - **Custom 32A Hardware Modification (`R100` → `R010`):** Replaces the factory 0.1 Ω shunt resistor on the CJMCU-219 (INA219) with a **0.01 Ω 3W SMD2512 sense resistor**, cutting shunt heat dissipation by 10× (22.5 W → 2.25 W at 15 A) and raising the current ceiling from 3.2 A to 32 A.
 - **Automated Mission Profiling & 8-Rotor eVTOL Extrapolation:** Executes a 22-second hands-free hover cycle (Spool-up → Peak Climb → Sustained Hover → Descent → Disarm) while fitting live 2nd-degree polynomial thrust/efficiency curves and extrapolating single-rotor lift and power to an 8-rotor eVTOL airframe.
@@ -28,7 +29,7 @@ dep-evtol-digital-twin/
 ├── 3D_Model/                                    # Fusion 360 (.f3d/.f3z), STEP, SolidWorks & STL CAD files
 │   ├── Full Assembly.f3z / Full Assembly.step
 │   ├── BLDC Motor A2212.f3d / .step
-│   ├── Motor Mount.f3d / Motor Mount.stl        # Horizontal PLA motor mount (uploadable to 3D thermal twin)
+│   ├── Motor Mount.f3d / Motor Mount.stl        # Horizontal PLA motor mount (auto-detected by 3D thermal twin)
 │   └── Bottom Stand.f3z / Bottom Stand.stl
 ├── Arduino_Code/
 │   ├── DTI_Main_Code_ESP32_New/                 # Latest ESP32 Core v3.x.x edge firmware (50 Hz JSON + R010 10x scaling)
@@ -36,14 +37,16 @@ dep-evtol-digital-twin/
 │   └── ...                                      # Legacy ESP32 / ESP8266 reference sketches
 ├── Drawings/                                    # Engineering drawings (PDF/PNG) & load cell mechanical diagrams
 ├── Python_Code/
-│   ├── Main_Code_17.py                          # Latest zero-lag real-time dashboard (50 Hz thread + 3D CAD + 8 tabs)
-│   ├── Main_Code_16.py                          # Previous single-thread tabbed split-view release
-│   └── Main_Code_1.py ... Main_Code_15.py       # Iterative development milestones
+│   ├── Main_Code_19_NiceGUI.py                  # Latest: Standalone Windows desktop app (pywebview) + explicit Turbo 3D
+│   ├── Main_Code_18_NiceGUI.py                  # NiceGUI browser edition (zero-flicker Plotly.restyle WebSockets)
+│   ├── Main_Code_18.py                          # Collision-free Streamlit edition (2 fragments + STL auto-decimation)
+│   ├── Main_Code_17.py                          # Previous multi-fragment Streamlit release
+│   └── Main_Code_1.py ... Main_Code_16.py       # Iterative development milestones
 ├── Schematics/                                  # Main Schematic DTI (PDF/PNG), ESP32 pinouts & load cell wiring
 ├── Full-Assembly-Rendering.jpg
 ├── Main_Schematic_2026-10-10.jpg
 ├── test-stand.jpg
-├── requirements.txt                             # Full Python dependency manifest
+├── requirements.txt                             # Full Python dependency manifest (NiceGUI, pywebview, Streamlit)
 └── README.md
 ```
 
@@ -145,7 +148,7 @@ All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp
 
 ---
 
-## Phase 5: Python Digital Twin Setup (Streamlit, 3D CAD & MQTT)
+## Phase 5: Python Digital Twin Setup (NiceGUI Desktop, Streamlit, 3D CAD & MQTT)
 
 1. **Create & Activate a Virtual Environment (Recommended):**
    ```bash
@@ -159,13 +162,22 @@ All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp
    ```bash
    pip install --upgrade -r requirements.txt
    ```
-   *(If upgrading an existing environment from NumPy 1.x to 2.x, run `pip install --upgrade numpy scipy pandas seaborn` inside `venv` to avoid binary incompatibility errors.)*
+   *(If upgrading an existing environment from NumPy 1.x to 2.x and you see `AttributeError: _ARRAY_API not found`, run `pip install --upgrade pyarrow numpy scipy pandas seaborn` inside `venv`.)*
 3. **Optional — Start MQTT Broker for Ansys Co-Simulation:** Start **Eclipse Mosquitto** locally (port `1883`). For multi-PC Ansys Twin Builder co-simulation over LAN/Tailscale, configure `mosquitto.conf` with `listener 1883 0.0.0.0` and `allow_anonymous true`. The dashboard automatically degrades to local Python thermal mode if Mosquitto is offline.
 4. **Launch the Real-Time Dashboard:**
-   ```bash
-   streamlit run Python_Code/Main_Code_17.py
-   ```
-   *(On Windows without activating `venv`, run `venv\Scripts\streamlit.exe run Python_Code\Main_Code_17.py`.)*
+   - **Standalone Windows Desktop App (Recommended — NiceGUI + pywebview + Turbo 3D):**
+     ```bash
+     python Python_Code/Main_Code_19_NiceGUI.py
+     ```
+   - **NiceGUI Browser Edition (port `8080`):**
+     ```bash
+     python Python_Code/Main_Code_18_NiceGUI.py
+     ```
+   - **Streamlit Web Edition (Collision-Free Fallback):**
+     ```bash
+     streamlit run Python_Code/Main_Code_18.py
+     ```
+   *(On Windows without activating `venv`, prefix commands with `venv\Scripts\python.exe` or `venv\Scripts\streamlit.exe`.)*
 
 ---
 
