@@ -1,22 +1,35 @@
 # 🚁 Digital Twin Framework for Real-Time Rotor Thrust, Power & 3D Thermal Monitoring in DEP Systems
 
-### Physical Hardware Test Bench
-![Physical DEP Hardware Test Bench](Real_Project_Hardware.jpg)
+<p align="center">
+  <img src="Full-Assembly-Rendering.jpg" width="270" alt="DEP Digital Twin CAD Rendering">
+  <img src="test-stand.jpg" width="270" alt="3D-Printed Cantilever Thrust Stand">
+  <img src="Real_Project_Hardware.jpg" width="270" alt="Complete Physical DEP Hardware Test Bench">
+</p>
 
-A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate Distributed Electric Propulsion (DEP) units for Electric Vertical Takeoff and Landing (eVTOL) aircraft. Built upon the **ISO 23247 reference architecture**, this framework links a 100% 3D-printed horizontal cantilever thrust stand to a multi-threaded Python analytics engine, an exact-CAD 3D thermal solver, and Ansys Twin Builder over MQTT.
+A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate Distributed Electric Propulsion (DEP) units for Electric Vertical Takeoff and Landing (eVTOL) aircraft. Built upon the **ISO 23247 reference architecture**, this framework links a 100% 3D-printed horizontal cantilever thrust stand to a multi-threaded Python analytics engine, an exact-CAD 3D thermal solver, closed-loop safety watchdogs, and Ansys Twin Builder over MQTT.
 
 ---
 
 ## ⚡ Key Engineering Highlights
 
-- **Standalone Zero-Flicker Desktop App (`Python_Code/Main_Code_19_NiceGUI.py` — Recommended):** Wraps an event-driven **NiceGUI** (FastAPI + Vue/Quasar WebSocket) dashboard inside a native Windows `pywebview` (Edge WebView2) 1600×950 window with zero browser chrome and native CSV downloads. Eliminates script reruns and opacity flashing by updating KPIs in-place and driving all 2D charts and the 3D CAD viewer strictly via `Plotly.restyle()` / `Plotly.relayout()` deltas (3D CAD sends STL triangles **once** on load and streams **only** per-vertex temperatures live).
-- **Zero-Lag 50 Hz Background I/O Architecture (`TelemetryEngine`):** Decouples USB Serial uplink/downlink, MQTT publishing, and thermal physics into a persistent background OS thread across all v18/v19 builds (`Main_Code_19_NiceGUI.py`, `Main_Code_18_NiceGUI.py`, and the collision-free 2-fragment Streamlit build `Main_Code_18.py`). Slider drags, tab switches, or CSV exports never drop hardware packets.
-- **Exact-CAD 3D Thermal Digital Twin & 55 °C PLA Safety Monitor:** Steps a real-time 2-node **Lumped-Parameter Thermal Network (LPTN)** on every 50 Hz ESP32 packet to compute stator winding, rotor bell, and PLA mount temperatures. Maps live gradients onto auto-detected or uploaded `.stl`/`.obj` CAD geometry (`Mesh3d`) using an explicit 15-stop Ansys/Google **Turbo** colorscale on a white canvas, with automatic NumPy voxel mesh decimation ($\le 3,500$ triangles/part for WebGL stability), independent 6-DOF motor/mount alignment controls, and two-stage thermal warnings (**48 °C Caution / 55 °C Critical**) to protect the PLA mount below its glass transition temperature ($T_g \approx 60\,^\circ\text{C}$).
-- **8-Tab Settings Bar + Draggable Split-Screen UI + Pinned Safety Controls:** Features a permanently pinned **🚨 EMERGENCY STOP / Start / Stop** header and 8 dedicated horizontal tabs (*Flight & Mission*, *ESP32 Serial*, *MQTT Broker*, *Ansys ROM Feedback*, *Load Cell Calibration*, *CAD Assembly*, *Thermal & Stats*, *Data & Export*) above a side-by-side workspace (Left: 2×2 Plotly + Seaborn | Right: Live 3D CAD Thermal Viewer).
-- **Dual-Buffer Lossless Telemetry Logging:** Drives fast live time-series charts from a rolling 150-sample (~3 s) window while simultaneously archiving 100% of 50 Hz samples (including LPTN temperatures) to an unbounded full-run log with instant CSV export and strided full-sweep regression curves.
-- **Ansys Twin Builder Co-Simulation via MQTT:** Streams live ESP32 telemetry to Mosquitto (`evtol/rotor1/telemetry`) and ingests Ansys Reduced Order Model (ROM) predictions (`evtol/rotor1/predictions`) asynchronously into the dedicated **🔮 Ansys ROM Feedback** tab.
+- **Standalone Zero-Flicker Desktop App (`Python_Code/Main_Code_20_NiceGUI.py` — Recommended):** Wraps an event-driven **NiceGUI** (FastAPI + Vue/Quasar WebSocket) dashboard inside a native Windows `pywebview` (Edge WebView2) 1600×950 window with zero browser chrome and native CSV/HTML downloads. Eliminates script reruns and opacity flashing by updating KPIs in-place and driving all 2D charts and the 3D CAD viewer strictly via `Plotly.restyle()` / `Plotly.relayout()` deltas (3D CAD sends STL/OBJ triangles **once** on load and streams **only** per-vertex temperatures live).
+- **Selectable Multi-Motor Profile Engine (`MOTOR_PRESETS` + Custom Mode):** Switch live between 5 datasheet-backed BLDC motor profiles (**A2212 1000KV**, **A2212 1400KV**, **2207 2400KV**, **2216 880KV**, **5010 360KV Pancake**) or enter a **Custom Motor**. Switching motors automatically re-parameterizes the 2-node LPTN thermal solver ($R_{25}$, $C_{\text{stator}}$, $C_{\text{bell}}$, $R_{\text{gap}}$, $R_{\text{mount}}$, $A_{\text{bell}}$), updates the 50 Hz simulator curves, syncs recommended current/voltage cutouts, scales the fallback 3D bell, and tags all CSV logs and HTML test reports.
+- **Closed-Loop Cyber-Physical Safety & Watchdogs (`Auto-Protect`):** Upgrades passive thermal alerts into active hardware protection inside the 50 Hz background thread:
+  - **Proportional Thermal Derating ($52\,^\circ\text{C} \le T_{\text{mount}} < 55\,^\circ\text{C}$):** Smoothly caps ESC PWM downward from `1600 µs` to `1200 µs` to shed $I^2 R$ heat.
+  - **Thermal Auto-E-Stop ($T_{\text{mount}} \ge 55\,^\circ\text{C}$):** Immediately flushes a `1000 µs` ESC disarm packet before the 3D-printed PLA mount reaches glass transition ($T_g \approx 60\,^\circ\text{C}$).
+  - **Electrical & Heartbeat Cutouts:** Auto-disarms on over-current (default `18 A`), 12V SMPS brownout under load (default `< 10.5 V`), or USB serial heartbeat loss (`> 1.5 s`), logging every event to a live timestamped **Safety Event Console**.
+- **Offline Demo & Replay Mode (Hardware-Free Evaluator Validation):** Includes a built-in **50 Hz Synthetic BLDC Physics Simulator** (responding live to throttle sliders, hover cycles, step sweeps, thermal derating, and E-Stop) plus a **50 Hz CSV Playback Engine** (`1×`, `2×`, `5×` + loop) to replay archived runs without powering the 12V SMPS.
+- **Exact-CAD 3D Thermal Digital Twin (`Mesh3d` + Explicit Turbo):** Steps a real-time 2-node **Lumped-Parameter Thermal Network (LPTN)** on every 50 Hz packet and maps live gradients onto auto-detected or uploaded `.stl`/`.obj` CAD geometry using an explicit 15-stop Ansys/Google **Turbo** colorscale on a white canvas, with automatic NumPy voxel mesh decimation ($\le 3,500$ triangles/part for WebGL stability) and independent 6-DOF motor/mount alignment controls.
+- **Deeper Propulsion Analytics & Benchmarking:**
+  - **Physical vs. Virtual Residual Monitor:** Tracks live thrust deviation (`g` & `%`) against Ansys ROM predictions or the fitted quadratic model and flags **`🔴 Drift Detected`** above a configurable threshold (default `5%`).
+  - **Custom Automated PWM Step-Sweep Builder:** Configure Start PWM, End PWM, Step Size, and Hold Duration alongside the 22-second Autonomous Hover Cycle.
+  - **Multi-Run A/B Propeller Baseline Overlay:** Load any saved CSV as a dashed amber reference curve on the Thrust and Efficiency charts.
+  - **Live Signal Filtering & Vibration KPI:** Toggle between **Raw**, **Moving Average**, and **Savitzky-Golay** thrust filtering while monitoring detrended mechanical vibration (**±1σ g**).
+- **Lab Workflow & One-Click Reporting:**
+  - **Persistent Rig Presets (`rig_config.json`):** Saves and auto-reloads COM port, baud rate, motor profile, HX711 calibration, watchdog limits, and all 12 CAD 6-DOF offsets.
+  - **Guided Load Cell Calibration Calculator:** Enter a known reference mass (e.g., `500 g`) after taring to automatically compute and apply the polarity-corrected HX711 factor.
+  - **One-Click Engineering Test Report (HTML / Printable PDF):** Exports a self-contained report with executive KPIs, 8-rotor lift projections, fitted quadratic equation, 200-DPI Matplotlib/Seaborn charts, and the full safety event log.
 - **Custom 32A Hardware Modification (`R100` → `R010`):** Replaces the factory 0.1 Ω shunt resistor on the CJMCU-219 (INA219) with a **0.01 Ω 3W SMD2512 sense resistor**, cutting shunt heat dissipation by 10× (22.5 W → 2.25 W at 15 A) and raising the current ceiling from 3.2 A to 32 A.
-- **Automated Mission Profiling & 8-Rotor eVTOL Extrapolation:** Executes a 22-second hands-free hover cycle (Spool-up → Peak Climb → Sustained Hover → Descent → Disarm) while fitting live 2nd-degree polynomial thrust/efficiency curves and extrapolating single-rotor lift and power to an 8-rotor eVTOL airframe.
 
 ---
 
@@ -35,16 +48,15 @@ dep-evtol-digital-twin/
 │   └── ...                                      # Legacy ESP32 / ESP8266 reference sketches
 ├── Drawings/                                    # Engineering drawings (PDF/PNG) & load cell mechanical diagrams
 ├── Python_Code/
-│   ├── Main_Code_19_NiceGUI.py                  # Latest: Standalone Windows desktop app (pywebview) + explicit Turbo 3D
-│   ├── Main_Code_18_NiceGUI.py                  # NiceGUI browser edition (zero-flicker Plotly.restyle WebSockets)
-│   ├── Main_Code_18.py                          # Collision-free Streamlit edition (2 fragments + STL auto-decimation)
-│   ├── Main_Code_17.py                          # Previous multi-fragment Streamlit release
-│   └── Main_Code_1.py ... Main_Code_16.py       # Iterative development milestones
+│   ├── Main_Code_20_NiceGUI.py                  # Latest: Full v20 Cyber-Physical Suite (Multi-Motor + Watchdogs + Sim/Replay + HTML Report)
+│   ├── Main_Code_19_NiceGUI.py                  # Standalone Windows desktop app (pywebview) + explicit Turbo 3D
+│   └── Older Versions/                          # Main_Code_1.py ... Main_Code_18.py & Main_Code_18_NiceGUI.py
 ├── Schematics/                                  # Main Schematic DTI (PDF/PNG), ESP32 pinouts & load cell wiring
 ├── Full-Assembly-Rendering.jpg
 ├── Main_Schematic_2026-10-10.jpg
+├── Real_Project_Hardware.jpg
 ├── test-stand.jpg
-├── requirements.txt                             # Full Python dependency manifest (NiceGUI, pywebview, Streamlit)
+├── requirements.txt                             # Full Python dependency manifest (NiceGUI, pywebview, SciPy, Streamlit)
 └── README.md
 ```
 
@@ -55,7 +67,7 @@ dep-evtol-digital-twin/
 | Subsystem | Component / Specification |
 | :--- | :--- |
 | **Microcontroller** | ESP32-WROOM-32 38-Pin Dual-Core Development Board |
-| **Propulsion** | A2212 1000KV BLDC Outrunner Motor + 30A ESC + 1045 Propeller |
+| **Propulsion** | A2212 1000KV BLDC Outrunner Motor + 30A ESC + 1045 Propeller *(or any selected preset/custom motor)* |
 | **Power Supply** | 12V 25A (300W) Industrial SMPS (AC Earth Grounded) + 12AWG Silicone Leads |
 | **Hardware Safety** | 20A 12V Heavy-Duty Illuminated Toggle Switch (with safety cover) |
 | **Thrust Sensing** | 5kg Straight-Bar Aluminum Load Cell (`80x12.7x12.7mm`) + HX711 24-Bit ADC |
@@ -100,11 +112,6 @@ Before wiring the power rail, modify the stock **INA219** module to handle the 1
 ---
 
 ## Phase 2: 3D-Printed Mechanical Cantilever Assembly
-
-<div style="display: flex; align-items: flex-start; gap: 10px;">
-  <img src="Full-Assembly-Rendering.jpg" width="400" alt="DEP Digital Twin Test Rig">
-  <img src="test-stand.jpg" width="400" alt="Physical DEP Thrust Stand">
-</div>
 
 All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp motor vibration and apply thrust perpendicular to the 5kg straight-bar load cell. STL and Fusion 360 source files are located in `3D_Model/`.
 
@@ -151,7 +158,7 @@ All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp
 
 ---
 
-## Phase 5: Python Digital Twin Setup (NiceGUI Desktop, Streamlit, 3D CAD & MQTT)
+## Phase 5: Python Digital Twin Setup (NiceGUI Desktop, Simulator, 3D CAD & MQTT)
 
 1. **Create & Activate a Virtual Environment (Recommended):**
    ```bash
@@ -168,19 +175,16 @@ All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp
    *(If upgrading an existing environment from NumPy 1.x to 2.x and you see `AttributeError: _ARRAY_API not found`, run `pip install --upgrade pyarrow numpy scipy pandas seaborn` inside `venv`.)*
 3. **Optional — Start MQTT Broker for Ansys Co-Simulation:** Start **Eclipse Mosquitto** locally (port `1883`). For multi-PC Ansys Twin Builder co-simulation over LAN/Tailscale, configure `mosquitto.conf` with `listener 1883 0.0.0.0` and `allow_anonymous true`. The dashboard automatically degrades to local Python thermal mode if Mosquitto is offline.
 4. **Launch the Real-Time Dashboard:**
-   - **Standalone Windows Desktop App (Recommended — NiceGUI + pywebview + Turbo 3D):**
+   - **Full v20 Cyber-Physical Desktop Suite (Recommended — NiceGUI + pywebview + Multi-Motor + Watchdogs):**
+     ```bash
+     python Python_Code/Main_Code_20_NiceGUI.py
+     ```
+   - **v19 Desktop Edition:**
      ```bash
      python Python_Code/Main_Code_19_NiceGUI.py
      ```
-   - **NiceGUI Browser Edition (port `8080`):**
-     ```bash
-     python Python_Code/Main_Code_18_NiceGUI.py
-     ```
-   - **Streamlit Web Edition (Collision-Free Fallback):**
-     ```bash
-     streamlit run Python_Code/Main_Code_18.py
-     ```
-   *(On Windows without activating `venv`, prefix commands with `venv\Scripts\python.exe` or `venv\Scripts\streamlit.exe`.)*
+   - **Hardware-Free Evaluator Demo:** Inside `Main_Code_20_NiceGUI.py`, open **⚙️ ESP32 & Demo**, switch **Telemetry Source Mode** to **🧪 Synthetic 50 Hz Simulator** (or upload a CSV for **📼 Offline CSV Replay**), and click **▶️ Start Link**.
+   *(On Windows without activating `venv`, prefix commands with `venv\Scripts\python.exe`.)*
 
 ---
 
@@ -189,23 +193,24 @@ All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp
 ### Step 1: Dry Run & EMI Check (No Propeller)
 1. Confirm the 1045 propeller is **removed**, plug in the ESP32 USB, and power the 12V SMPS.
 2. Flip the **20A Toggle Switch ON** and wait 3 seconds for the ESC 3-beep initialization chime (`1000 µs` arming signal).
-3. Open the **⚙️ ESP32 Serial** tab, enter your `COM` port (`115200` baud), and click **🔌 Connect to ESP32**.
-4. Click **▶️ Start Link** in the pinned top bar and verify the status badge climbs to **`🟢 ~50 Hz`** with steady `~12.0 V` and `0.00 A`.
-5. Slowly raise **Throttle Override (PWM)** in **✈️ Flight & Mission** up to `1800 µs` with no propeller attached—verify motor spin and confirm thrust stays within **±1–2 g** of zero (verifying EMI isolation), then return to `1000 µs`.
+3. Open **✈️ Flight & Sweep** and select your **⚡ Motor Under Test** (default: `A2212 1000KV`).
+4. Open **⚙️ ESP32 & Demo**, enter your `COM` port (`115200` baud), and click **🔌 Verify ESP32**.
+5. Click **▶️ Start Link** in the pinned top bar and verify the status badge climbs to **`🟢 ~50 Hz`** with steady `~12.0 V` and `0.00 A`.
+6. Slowly raise **Throttle Override (PWM)** up to `1800 µs` with no propeller attached—verify motor spin and confirm thrust stays within **±1–2 g** of zero (verifying EMI isolation), then return to `1000 µs`.
 
-### Step 2: Load Cell Calibration & Exact CAD Setup
-1. With the motor stopped (`1000 µs`), open **⚖️ Load Cell Calibration**, click **⚖️ Zero / Tare Scale**, and enter your empirical HX711 calibration factor (negate the sign if forward tractor pull registers negatively).
-2. Open **🧩 CAD Assembly (.STL)** and upload your motor `.stl` and `3D_Model/Motor Mount.stl` (or place `motor.stl` and `pla_mount.stl` in the working directory for auto-detection). Use the independent **Rot X/Y/Z** and **Off X/Y/Z** controls to seat the motor flush against the circular PLA flange—the conductive heat-soak gradient automatically locks onto the aligned contact face.
+### Step 2: Guided Load Cell Calibration & Exact CAD Setup
+1. With the motor stopped (`1000 µs`), open **⚖️ Load Cell Cal**, click **⚖️ Zero / Tare Scale**, hang a known reference weight (e.g., `500 g`), enter its mass, and click **🧮 Compute & Apply New Cal Factor**.
+2. Open **🧩 CAD & Presets** and upload your motor `.stl`/`.obj` and `3D_Model/Motor Mount.stl` (or place them in the working directory for auto-detection). Use the independent **Rot X/Y/Z** and **Off X/Y/Z** controls to seat the motor flush against the circular PLA flange, then click **💾 Save Rig Preset** to persist all settings to `rig_config.json`.
 
 ### Step 3: Propeller Installation (Tractor Configuration)
 1. Flip the **20A Toggle Switch OFF** and click **⏹️ Stop Link**.
 2. Mount the **1045 propeller** with printed markings facing **outward** (away from the vertical stand) so prop-wash blows backward over the PLA mount. *(Swap any two motor phase leads if airflow reverses.)*
 
-### Step 4: Live Sweeps, Autonomous Hover Mission & Full-Run Export
+### Step 4: Live Sweeps, Watchdogs & One-Click Engineering Reports
 > [!WARNING]
 > Confirm the `60×60 mm` PLA base is C-clamped tightly to the workbench and stand clear of the propeller rotational plane before energizing the SMPS.
 
 1. Flip the 20A switch ON and click **▶️ Start Link**.
-2. **Manual Sweeps / Autonomous Hover:** Step the PWM slider or click **🤖 Run Hover Cycle Test** in **✈️ Flight & Mission** to profile real-time thrust, electrical health, 2nd-degree aerodynamic regression curves, 8-rotor eVTOL projections, and live 3D CAD motor/mount temperatures simultaneously.
-3. **Thermal & Emergency Protection:** Monitor the top PLA thermal alert banner (**48 °C Caution / 55 °C Critical**). If excessive vibration or overheating occurs, slap the physical **20A Toggle Switch OFF** or click the pinned red **🚨 EMERGENCY STOP** button to immediately flush a `1000 µs` disarm packet.
-4. **Full-Run Analysis & CSV Export:** Click **⏹️ Stop Link** to render the complete recorded dataset in the Seaborn correlation heatmap & 95% confidence-band regression plots, then open **💾 Data & Export** to download the full lossless 50 Hz CSV log.
+2. **Manual Sweeps / Hover Cycle / Custom Step Sweep:** Step the PWM slider, click **🤖 Run 22s Hover Cycle**, or run a repeatable **📊 Custom Step Sweep** in **✈️ Flight & Sweep** to profile thrust, vibration (`±1σ g`), electrical health, 2nd-degree aerodynamic fits, virtual twin residuals, 8-rotor eVTOL projections, and live 3D CAD motor/mount temperatures simultaneously.
+3. **Closed-Loop Thermal & Electrical Protection:** Keep **🛡️ Auto-Protect ON** in **🔥 Thermal & Safety** for automatic `52 °C` PWM derating and `55 °C` / over-current / brownout auto-disarm. If excessive vibration occurs, slap the physical **20A Toggle Switch OFF** or click the pinned red **🚨 EMERGENCY STOP** button.
+4. **Full-Run Analysis, CSV & Engineering Report Export:** Click **⏹️ Stop Link** to render the complete recorded dataset in the Seaborn correlation heatmap & 95% confidence-band regression plots, then open **💾 Data & Report** to download the full lossless 50 Hz CSV log or export a **📄 One-Click Engineering Test Report (HTML/PDF)**.
