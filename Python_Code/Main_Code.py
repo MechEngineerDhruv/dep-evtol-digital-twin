@@ -1,6 +1,6 @@
 # ========================================================================
 # PROJECT: ISO 23247 Hardware-in-the-Loop DEP eVTOL Digital Twin
-# FILE:    Main_Code_20_NiceGUI.py  (Full Cyber-Physical Suite — Evaluator Commented)
+# FILE:    Main_Code_21.py  (Full Cyber-Physical Suite — Evaluator Commented)
 #
 # PHYSICAL TEST BENCH HARDWARE STACK:
 #   - Microcontroller: ESP32-WROOM-32 (115200–921600 baud JSON UART @ 50+ Hz)
@@ -34,8 +34,10 @@
 #      - Live Thrust Signal Filtering (Raw / Moving Average / Savitzky-Golay) +
 #        live rolling Vibration KPI (±g standard deviation).
 #   5. Lab Workflow & Reporting Upgrades:
-#      - Persistent Rig Presets (rig_config.json): auto-saves & reloads COM port,
-#        baud, motor profile, calibration factor, safety thresholds, and 6-DOF CAD.
+#      - Full Auto-Persistence (rig_config.json + saved_cad/): automatically saves
+#        uploaded Motor & PLA Mount CAD files (.stl/.obj) to disk and auto-saves
+#        HX711 calibration factor, COM/MQTT settings, motor profile, watchdogs,
+#        and all 12 CAD 6-DOF offsets whenever changed and on window close.
 #      - Guided Load Cell Calibration Calculator (known reference mass -> new cal).
 #      - One-Click Self-Contained Engineering Test Report (HTML / Printable PDF)
 #        with summary KPI tables, quadratic fit, event log, and 200-DPI charts.
@@ -86,6 +88,9 @@
 # --- ADDED (v20.1 NiceGUI): Selectable Multi-Motor Profile Engine (5 Built-In BLDC
 #     Presets + User-Defined Custom Motor) dynamically updating LPTN thermal parameters,
 #     50 Hz simulator curves, 3D fallback bell geometry, rig presets, and HTML reports ---
+# --- ADDED (v20.2 NiceGUI): Automatic Persistent Storage for Uploaded CAD Models
+#     (saved_cad/saved_motor.* & saved_mount.*) + Auto-Save of HX711 Calibration
+#     Factor, 6-DOF Offsets & All Rig Settings on Change and Clean Window Close ---
 # ========================================================================
 
 # --- Standard Library Imports ---
@@ -143,8 +148,10 @@ LIVE_TIME_WINDOW_SAMPLES = 150              # ~3 seconds of rolling 50 Hz time-s
 LIVE_SWEEP_MAX_POINTS = 250                 # Preserves all prior throttle steps without SVG slowdown
 DEFAULT_MAX_FACES_PER_PART = 3500           # Keeps 3D STL/OBJ geometry lightweight for smooth WebGL orbit
 
-# Persistent rig configuration file saved alongside this script
-RIG_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rig_config.json")
+# Persistent rig configuration file & saved CAD asset cache folder stored alongside this script
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+RIG_CONFIG_PATH = os.path.join(APP_DIR, "rig_config.json")
+SAVED_CAD_DIR = os.path.join(APP_DIR, "saved_cad")
 
 # Built-In BLDC Motor Profile Database (datasheet-backed thermal, electrical, & aerodynamic parameters).
 MOTOR_PRESETS = {
@@ -286,6 +293,10 @@ DEFAULT_RIG_CONFIG = {
     "filter_window": 9,
     "motor_key": "A2212_1000KV",
     "custom_motor": dict(MOTOR_PRESETS["CUSTOM"]),
+    "motor_cad_file": "",           # Relative path under saved_cad/ for auto-restoring uploaded motor STL/OBJ
+    "motor_cad_name": "",           # Original uploaded motor CAD filename shown in UI
+    "mount_cad_file": "",           # Relative path under saved_cad/ for auto-restoring uploaded mount STL/OBJ
+    "mount_cad_name": "",           # Original uploaded PLA mount CAD filename shown in UI
 }
 
 # Explicit 15-stop Ansys/Google Turbo colorscale array.
@@ -339,12 +350,63 @@ def load_rig_config(path: str = RIG_CONFIG_PATH) -> dict:
 
 
 def save_rig_config(cfg: dict, path: str = RIG_CONFIG_PATH) -> None:
-    """Persists current rig configuration to rig_config.json so alignments & limits reload on startup."""
+    """Atomically persists current rig configuration to rig_config.json so settings survive restarts."""
     clean = {}
     for k, default_v in DEFAULT_RIG_CONFIG.items():
         clean[k] = cfg.get(k, default_v)
-    with open(path, "w", encoding="utf-8") as f:
+    parent_dir = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent_dir, exist_ok=True)
+    tmp_path = f"{path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(clean, f, indent=2)
+    os.replace(tmp_path, path)
+
+
+def save_cad_asset(role: str, orig_name: str, file_bytes: bytes, cad_dir: str = SAVED_CAD_DIR) -> tuple:
+    """
+    Saves an uploaded Motor or PLA Mount CAD file (.stl / .obj) into saved_cad/ so the 3D thermal
+    twin reloads the exact same CAD models automatically on the next launch.
+    Returns (relative_path_str, normalized_ext).
+    """
+    if role not in ("motor", "mount"):
+        raise ValueError(f"Unsupported CAD asset role: {role}")
+    ext = orig_name.rsplit(".", 1)[-1].lower() if "." in orig_name else "stl"
+    if ext not in ("stl", "obj"):
+        ext = "stl"
+
+    os.makedirs(cad_dir, exist_ok=True)
+    # Remove any older cached extension for the same role (e.g., old .stl replaced by new .obj)
+    for old_ext in ("stl", "obj"):
+        old_path = os.path.join(cad_dir, f"saved_{role}.{old_ext}")
+        if os.path.exists(old_path):
+            try:
+                os.remove(old_path)
+            except OSError:
+                pass
+
+    dest_path = os.path.join(cad_dir, f"saved_{role}.{ext}")
+    tmp_path = f"{dest_path}.tmp"
+    with open(tmp_path, "wb") as f:
+        f.write(file_bytes)
+    os.replace(tmp_path, dest_path)
+
+    base_dir = os.path.dirname(os.path.abspath(cad_dir))
+    rel_path = os.path.relpath(dest_path, base_dir).replace("\\", "/")
+    return rel_path, ext
+
+
+def clear_saved_cad_assets(cad_dir: str = SAVED_CAD_DIR) -> None:
+    """Deletes cached uploaded CAD files from saved_cad/ so the app reverts to fallback/local STLs."""
+    if not os.path.isdir(cad_dir):
+        return
+    for role in ("motor", "mount"):
+        for ext in ("stl", "obj"):
+            p = os.path.join(cad_dir, f"saved_{role}.{ext}")
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
 
 def resolve_motor_profile(motor_key: str, custom_overrides: dict = None) -> dict:
@@ -1246,7 +1308,21 @@ engine.set_safety_limits(
 _startup_motor_key = str(initial_rig_cfg.get("motor_key", "A2212_1000KV"))
 _startup_motor_prof = resolve_motor_profile(_startup_motor_key, initial_rig_cfg.get("custom_motor"))
 engine.set_motor_profile(_startup_motor_key, _startup_motor_prof, sync_limits=False)
-app.on_shutdown(engine.stop)
+
+# Shared latest-config buffer flushed to rig_config.json automatically when the window closes
+_latest_rig_cfg = dict(initial_rig_cfg)
+
+
+def _shutdown_cleanup():
+    """Stops 50 Hz hardware/simulator thread and flushes latest rig settings to disk on app exit."""
+    try:
+        save_rig_config(_latest_rig_cfg)
+    except Exception:
+        pass
+    engine.stop()
+
+
+app.on_shutdown(_shutdown_cleanup)
 
 # Native Windows Desktop Window Configuration (pywebview + Edge WebView2)
 app.native.window_args["resizable"] = True
@@ -1449,24 +1525,72 @@ def precompute_cad_thermal_fields(
     return result
 
 
-def _autodetect_local_stls():
-    m_bytes, m_ext, p_bytes, p_ext = None, "stl", None, "stl"
-    for cand in ["motor.stl", "motor.obj", os.path.join("3D_Model", "motor.stl"), os.path.join("3D_Model", "motor.obj")]:
-        if os.path.exists(cand):
-            with open(cand, "rb") as f:
-                m_bytes = f.read()
-            m_ext = cand.rsplit(".", 1)[-1].lower()
-            break
-    for cand in [
+def _autodetect_local_stls(search_roots: list = None):
+    """Fallback auto-detection of local motor/mount STL or OBJ files across CWD and script/repo folders."""
+    roots = search_roots or [os.getcwd(), APP_DIR, os.path.dirname(APP_DIR)]
+    m_bytes, m_ext, m_name = None, "stl", ""
+    p_bytes, p_ext, p_name = None, "stl", ""
+
+    motor_rel = ["motor.stl", "motor.obj", os.path.join("3D_Model", "motor.stl"), os.path.join("3D_Model", "motor.obj")]
+    mount_rel = [
         "pla_mount.stl", "pla_mount.obj", "Motor Mount.stl", "Motor Mount.obj",
         os.path.join("3D_Model", "Motor Mount.stl"), os.path.join("3D_Model", "Motor Mount.obj"),
-    ]:
-        if os.path.exists(cand):
-            with open(cand, "rb") as f:
-                p_bytes = f.read()
-            p_ext = cand.rsplit(".", 1)[-1].lower()
-            break
-    return m_bytes, m_ext, p_bytes, p_ext
+    ]
+
+    for root in roots:
+        if m_bytes is None:
+            for rel in motor_rel:
+                cand = os.path.join(root, rel)
+                if os.path.isfile(cand):
+                    with open(cand, "rb") as f:
+                        m_bytes = f.read()
+                    m_ext = cand.rsplit(".", 1)[-1].lower()
+                    m_name = os.path.basename(cand)
+                    break
+        if p_bytes is None:
+            for rel in mount_rel:
+                cand = os.path.join(root, rel)
+                if os.path.isfile(cand):
+                    with open(cand, "rb") as f:
+                        p_bytes = f.read()
+                    p_ext = cand.rsplit(".", 1)[-1].lower()
+                    p_name = os.path.basename(cand)
+                    break
+    return m_bytes, m_ext, m_name, p_bytes, p_ext, p_name
+
+
+def load_persisted_cad_assets(cfg: dict, app_dir: str = APP_DIR, allow_autodetect: bool = True) -> dict:
+    """
+    Restores saved Motor & PLA Mount CAD files referenced in rig_config.json (under saved_cad/).
+    Falls back to local STL/OBJ auto-detection for any slot without a saved uploaded CAD file.
+    """
+    out = {
+        "motor_bytes": None, "motor_ext": "stl", "motor_file": "", "motor_name": "",
+        "mount_bytes": None, "mount_ext": "stl", "mount_file": "", "mount_name": "",
+    }
+
+    for role in ("motor", "mount"):
+        rel_path = str(cfg.get(f"{role}_cad_file", "") or "").strip()
+        if rel_path:
+            full_path = rel_path if os.path.isabs(rel_path) else os.path.join(app_dir, rel_path)
+            if os.path.isfile(full_path):
+                try:
+                    with open(full_path, "rb") as f:
+                        out[f"{role}_bytes"] = f.read()
+                    out[f"{role}_ext"] = full_path.rsplit(".", 1)[-1].lower() if "." in full_path else "stl"
+                    out[f"{role}_file"] = rel_path
+                    out[f"{role}_name"] = str(cfg.get(f"{role}_cad_name", "") or os.path.basename(full_path))
+                except OSError:
+                    pass
+
+    if allow_autodetect and (out["motor_bytes"] is None or out["mount_bytes"] is None):
+        am_b, am_ext, am_n, ap_b, ap_ext, ap_n = _autodetect_local_stls([os.getcwd(), app_dir, os.path.dirname(app_dir)])
+        if out["motor_bytes"] is None and am_b is not None:
+            out["motor_bytes"], out["motor_ext"], out["motor_name"] = am_b, am_ext, am_n
+        if out["mount_bytes"] is None and ap_b is not None:
+            out["mount_bytes"], out["mount_ext"], out["mount_name"] = ap_b, ap_ext, ap_n
+
+    return out
 
 
 # ==========================================
@@ -2100,13 +2224,17 @@ def main_page():
     """)
 
     cfg = load_rig_config()
-    init_m_bytes, init_m_ext, init_p_bytes, init_p_ext = _autodetect_local_stls()
+    restored_cad = load_persisted_cad_assets(cfg)
     scale_map = {"mm": 1.0, "m": 1000.0, "cm": 10.0}
     cad_state = {
-        "motor_bytes": init_m_bytes,
-        "motor_ext": init_m_ext,
-        "mount_bytes": init_p_bytes,
-        "mount_ext": init_p_ext,
+        "motor_bytes": restored_cad["motor_bytes"],
+        "motor_ext": restored_cad["motor_ext"],
+        "motor_file": restored_cad["motor_file"],
+        "motor_name": restored_cad["motor_name"],
+        "mount_bytes": restored_cad["mount_bytes"],
+        "mount_ext": restored_cad["mount_ext"],
+        "mount_file": restored_cad["mount_file"],
+        "mount_name": restored_cad["mount_name"],
         "scale_to_mm": scale_map.get(cfg["cad_units"], 1.0),
         "optimize": bool(cfg["optimize_mesh"]),
         "motor_rot": list(cfg["motor_rot"]),
@@ -2142,6 +2270,7 @@ def main_page():
         "baseline_curves": None,
         "baseline_name": "",
         "latest_raw_thrust_g": 0.0,
+        "suppress_autosave": True,  # Enabled once initial widget bindings finish constructing
     }
 
     def make_kpi_card(title: str, initial_val: str, sub_text: str = ""):
@@ -2274,7 +2403,7 @@ def main_page():
                 with ui.row().classes("w-full items-end gap-4 flex-wrap"):
                     inp_cal = ui.number("HX711 Calibration Factor", value=engine.cal_factor, step=1.0, format="%.4f").classes("w-52")
                     btn_tare = ui.button("⚖️ Zero / Tare Scale", color="secondary")
-                    ui.label("Safety Lock: Motor must be OFF (1000 µs) to tare.").classes("text-xs text-gray-400")
+                    ui.label("Auto-saved to rig_config.json | Safety Lock: Motor must be OFF (1000 µs) to tare.").classes("text-xs text-gray-400")
 
                 ui.separator().classes("my-2")
                 ui.label("🧮 Guided Reference-Mass Calibration Calculator (Tare first, hang known weight, then click Compute)").classes("text-xs text-gray-400 mb-1")
@@ -2292,6 +2421,7 @@ def main_page():
                     chk_opt_mesh = ui.checkbox("Auto-Optimize Mesh (≤3.5k tris/part)", value=bool(cfg["optimize_mesh"]))
                     btn_save_preset = ui.button("💾 Save Rig Preset", color="positive").props("dense")
                     btn_reload_preset = ui.button("🔄 Reload Preset", color="info").props("dense outline")
+                    btn_clear_cad = ui.button("🗑️ Clear Saved CAD", color="warning").props("dense outline")
                     lbl_cad_status = ui.label("").classes("text-sm text-emerald-400 font-medium")
 
                 with ui.row().classes("w-full gap-4 mt-2 flex-wrap"):
@@ -2449,13 +2579,19 @@ def main_page():
     # E. EVENT HANDLERS, PRESETS & CAD REBUILD LOGIC
     def _update_cad_status_label():
         cd = cad_state["cad_data"]
+        names = []
+        if cad_state.get("motor_name"):
+            names.append(f"Motor: {cad_state['motor_name']}")
+        if cad_state.get("mount_name"):
+            names.append(f"Mount: {cad_state['mount_name']}")
+        name_suffix = f"  [{', '.join(names)}]" if names else ""
         if cd is not None:
             if cd["raw_tris"] != cd["opt_tris"]:
-                lbl_cad_status.set_text(f"✅ CAD Optimized: {cd['opt_tris']:,} tris (from {cd['raw_tris']:,})")
+                lbl_cad_status.set_text(f"✅ CAD Optimized: {cd['opt_tris']:,} tris (from {cd['raw_tris']:,}){name_suffix}")
             else:
-                lbl_cad_status.set_text(f"✅ CAD Loaded: {cd['opt_tris']:,} tris")
+                lbl_cad_status.set_text(f"✅ CAD Loaded: {cd['opt_tris']:,} tris{name_suffix}")
         else:
-            lbl_cad_status.set_text("Using fallback cylinder preview (upload motor & mount STL/OBJ).")
+            lbl_cad_status.set_text("Using fallback cylinder preview (upload motor & mount STL/OBJ — auto-saved to disk).")
 
     _update_cad_status_label()
 
@@ -2482,62 +2618,95 @@ def main_page():
             "filter_window": int(inp_filter_win.value or 9),
             "motor_key": str(sel_motor_type.value or "A2212_1000KV"),
             "custom_motor": _read_custom_motor_inputs(),
+            "motor_cad_file": str(cad_state.get("motor_file", "") or ""),
+            "motor_cad_name": str(cad_state.get("motor_name", "") or ""),
+            "mount_cad_file": str(cad_state.get("mount_file", "") or ""),
+            "mount_cad_name": str(cad_state.get("mount_name", "") or ""),
         }
+
+    def auto_save_rig_state(silent: bool = True):
+        """Automatically persists calibration factor, CAD links, 6-DOF offsets, and settings to rig_config.json."""
+        if ui_state.get("suppress_autosave", False):
+            return
+        try:
+            snapshot_cfg = collect_current_rig_config()
+            _latest_rig_cfg.clear()
+            _latest_rig_cfg.update(snapshot_cfg)
+            save_rig_config(snapshot_cfg)
+        except Exception as exc:
+            if not silent:
+                ui.notify(f"Auto-Save Warning: {exc}", type="warning")
 
     def on_save_preset():
         try:
-            save_rig_config(collect_current_rig_config())
-            engine.log_event("INFO", "Saved rig presets (COM, cal, motor, safety limits, 6-DOF CAD) to rig_config.json.")
-            ui.notify("Saved rig presets to rig_config.json!", type="positive")
+            snapshot_cfg = collect_current_rig_config()
+            _latest_rig_cfg.clear()
+            _latest_rig_cfg.update(snapshot_cfg)
+            save_rig_config(snapshot_cfg)
+            engine.log_event("INFO", "Saved rig presets (COM, cal, motor, CAD paths, 6-DOF offsets) to rig_config.json.")
+            ui.notify("Saved rig presets & CAD settings to rig_config.json!", type="positive")
             refresh_live_tick(force=True)
         except Exception as exc:
             ui.notify(f"Failed to save preset: {exc}", type="negative")
 
     def on_reload_preset():
-        loaded = load_rig_config()
-        inp_com.set_value(loaded["serial_port"])
-        sel_baud.set_value(int(loaded["baud_rate"]))
-        inp_mqtt_ip.set_value(loaded["mqtt_ip"])
-        inp_mqtt_port.set_value(int(loaded["mqtt_port"]))
-        inp_cal.set_value(float(loaded["cal_factor"]))
-        inp_amb.set_value(float(loaded["ambient_temp_c"]))
-        sel_cad_units.set_value(str(loaded["cad_units"]))
-        chk_opt_mesh.set_value(bool(loaded["optimize_mesh"]))
-        m_rx.set_value(float(loaded["motor_rot"][0]))
-        m_ry.set_value(float(loaded["motor_rot"][1]))
-        m_rz.set_value(float(loaded["motor_rot"][2]))
-        m_ox.set_value(float(loaded["motor_off"][0]))
-        m_oy.set_value(float(loaded["motor_off"][1]))
-        m_oz.set_value(float(loaded["motor_off"][2]))
-        p_rx.set_value(float(loaded["mount_rot"][0]))
-        p_ry.set_value(float(loaded["mount_rot"][1]))
-        p_rz.set_value(float(loaded["mount_rot"][2]))
-        p_ox.set_value(float(loaded["mount_off"][0]))
-        p_oy.set_value(float(loaded["mount_off"][1]))
-        p_oz.set_value(float(loaded["mount_off"][2]))
-        chk_auto_protect.set_value(bool(loaded["auto_protect"]))
-        inp_max_curr.set_value(float(loaded["max_current_A"]))
-        inp_min_volt.set_value(float(loaded["min_voltage_V"]))
-        inp_hb_sec.set_value(float(loaded["heartbeat_timeout_s"]))
-        inp_anom_pct.set_value(float(loaded["anomaly_threshold_pct"]))
-        sel_filter_mode.set_value(str(loaded["filter_mode"]))
-        inp_filter_win.set_value(int(loaded["filter_window"]))
-        loaded_m_key = str(loaded.get("motor_key", "A2212_1000KV"))
-        loaded_cm = resolve_motor_profile("CUSTOM", loaded.get("custom_motor"))
-        inp_cm_name.set_value(str(loaded_cm["short_name"]))
-        inp_cm_kv.set_value(float(loaded_cm["kv"]))
-        inp_cm_r25.set_value(float(loaded_cm["r_25_ohm"]))
-        inp_cm_cs.set_value(float(loaded_cm["c_stator_J_K"]))
-        inp_cm_cb.set_value(float(loaded_cm["c_bell_J_K"]))
-        inp_cm_ab.set_value(round(float(loaded_cm["area_bell_m2"]) * 1e4, 1))
-        inp_cm_rm.set_value(float(loaded_cm["r_mount_K_W"]))
-        inp_cm_thr.set_value(float(loaded_cm["sim_max_thrust_g"]))
-        inp_cm_cur.set_value(float(loaded_cm["sim_max_current_A"]))
-        sel_motor_type.set_value(loaded_m_key if loaded_m_key in MOTOR_PRESETS else "A2212_1000KV")
-        apply_selected_motor(sync_limits_override=False)
-        rebuild_cad_mesh()
-        sync_safety_settings()
-        ui.notify("Reloaded rig presets from rig_config.json!", type="info")
+        ui_state["suppress_autosave"] = True
+        try:
+            loaded = load_rig_config()
+            reloaded_cad = load_persisted_cad_assets(loaded)
+            cad_state["motor_bytes"] = reloaded_cad["motor_bytes"]
+            cad_state["motor_ext"] = reloaded_cad["motor_ext"]
+            cad_state["motor_file"] = reloaded_cad["motor_file"]
+            cad_state["motor_name"] = reloaded_cad["motor_name"]
+            cad_state["mount_bytes"] = reloaded_cad["mount_bytes"]
+            cad_state["mount_ext"] = reloaded_cad["mount_ext"]
+            cad_state["mount_file"] = reloaded_cad["mount_file"]
+            cad_state["mount_name"] = reloaded_cad["mount_name"]
+            inp_com.set_value(loaded["serial_port"])
+            sel_baud.set_value(int(loaded["baud_rate"]))
+            inp_mqtt_ip.set_value(loaded["mqtt_ip"])
+            inp_mqtt_port.set_value(int(loaded["mqtt_port"]))
+            inp_cal.set_value(float(loaded["cal_factor"]))
+            inp_amb.set_value(float(loaded["ambient_temp_c"]))
+            sel_cad_units.set_value(str(loaded["cad_units"]))
+            chk_opt_mesh.set_value(bool(loaded["optimize_mesh"]))
+            m_rx.set_value(float(loaded["motor_rot"][0]))
+            m_ry.set_value(float(loaded["motor_rot"][1]))
+            m_rz.set_value(float(loaded["motor_rot"][2]))
+            m_ox.set_value(float(loaded["motor_off"][0]))
+            m_oy.set_value(float(loaded["motor_off"][1]))
+            m_oz.set_value(float(loaded["motor_off"][2]))
+            p_rx.set_value(float(loaded["mount_rot"][0]))
+            p_ry.set_value(float(loaded["mount_rot"][1]))
+            p_rz.set_value(float(loaded["mount_rot"][2]))
+            p_ox.set_value(float(loaded["mount_off"][0]))
+            p_oy.set_value(float(loaded["mount_off"][1]))
+            p_oz.set_value(float(loaded["mount_off"][2]))
+            chk_auto_protect.set_value(bool(loaded["auto_protect"]))
+            inp_max_curr.set_value(float(loaded["max_current_A"]))
+            inp_min_volt.set_value(float(loaded["min_voltage_V"]))
+            inp_hb_sec.set_value(float(loaded["heartbeat_timeout_s"]))
+            inp_anom_pct.set_value(float(loaded["anomaly_threshold_pct"]))
+            sel_filter_mode.set_value(str(loaded["filter_mode"]))
+            inp_filter_win.set_value(int(loaded["filter_window"]))
+            loaded_m_key = str(loaded.get("motor_key", "A2212_1000KV"))
+            loaded_cm = resolve_motor_profile("CUSTOM", loaded.get("custom_motor"))
+            inp_cm_name.set_value(str(loaded_cm["short_name"]))
+            inp_cm_kv.set_value(float(loaded_cm["kv"]))
+            inp_cm_r25.set_value(float(loaded_cm["r_25_ohm"]))
+            inp_cm_cs.set_value(float(loaded_cm["c_stator_J_K"]))
+            inp_cm_cb.set_value(float(loaded_cm["c_bell_J_K"]))
+            inp_cm_ab.set_value(round(float(loaded_cm["area_bell_m2"]) * 1e4, 1))
+            inp_cm_rm.set_value(float(loaded_cm["r_mount_K_W"]))
+            inp_cm_thr.set_value(float(loaded_cm["sim_max_thrust_g"]))
+            inp_cm_cur.set_value(float(loaded_cm["sim_max_current_A"]))
+            sel_motor_type.set_value(loaded_m_key if loaded_m_key in MOTOR_PRESETS else "A2212_1000KV")
+            apply_selected_motor(sync_limits_override=False)
+            rebuild_cad_mesh()
+            sync_safety_settings()
+            ui.notify("Reloaded rig presets from rig_config.json!", type="info")
+        finally:
+            ui_state["suppress_autosave"] = False
 
     btn_save_preset.on_click(on_save_preset)
     btn_reload_preset.on_click(on_reload_preset)
@@ -2575,20 +2744,45 @@ def main_page():
         cad_state["trace_roles"] = new_roles
         _plotly_replace_figure(plot_3d, new_fig)
         _update_cad_status_label()
+        auto_save_rig_state()
 
     async def on_upload_motor(e):
         name, data = await _read_upload_event(e)
+        rel_path, ext = save_cad_asset("motor", name, data)
         cad_state["motor_bytes"] = data
-        cad_state["motor_ext"] = name.rsplit(".", 1)[-1].lower() if "." in name else "stl"
+        cad_state["motor_ext"] = ext
+        cad_state["motor_file"] = rel_path
+        cad_state["motor_name"] = name
         rebuild_cad_mesh()
-        ui.notify(f"Loaded motor CAD: {name}", type="positive")
+        engine.log_event("INFO", f"Saved motor CAD '{name}' to {rel_path} for auto-reload.")
+        ui.notify(f"Loaded & saved motor CAD: {name}", type="positive")
 
     async def on_upload_mount(e):
         name, data = await _read_upload_event(e)
+        rel_path, ext = save_cad_asset("mount", name, data)
         cad_state["mount_bytes"] = data
-        cad_state["mount_ext"] = name.rsplit(".", 1)[-1].lower() if "." in name else "stl"
+        cad_state["mount_ext"] = ext
+        cad_state["mount_file"] = rel_path
+        cad_state["mount_name"] = name
         rebuild_cad_mesh()
-        ui.notify(f"Loaded PLA mount CAD: {name}", type="positive")
+        engine.log_event("INFO", f"Saved PLA mount CAD '{name}' to {rel_path} for auto-reload.")
+        ui.notify(f"Loaded & saved PLA mount CAD: {name}", type="positive")
+
+    def on_clear_saved_cad():
+        clear_saved_cad_assets()
+        cad_state["motor_bytes"] = None
+        cad_state["motor_ext"] = "stl"
+        cad_state["motor_file"] = ""
+        cad_state["motor_name"] = ""
+        cad_state["mount_bytes"] = None
+        cad_state["mount_ext"] = "stl"
+        cad_state["mount_file"] = ""
+        cad_state["mount_name"] = ""
+        rebuild_cad_mesh()
+        engine.log_event("INFO", "Cleared saved CAD models from saved_cad/ and reverted to fallback preview.")
+        ui.notify("Cleared saved CAD models.", type="info")
+
+    btn_clear_cad.on_click(on_clear_saved_cad)
 
     up_motor.on_upload(on_upload_motor)
     up_mount.on_upload(on_upload_mount)
@@ -2706,6 +2900,7 @@ def main_page():
         new_fig, new_roles = build_3d_cad_figure(cad_state["cad_data"], t_s, t_b, t_m, t_a, motor_profile=prof)
         cad_state["trace_roles"] = new_roles
         _plotly_replace_figure(plot_3d, new_fig)
+        auto_save_rig_state()
         refresh_live_tick(force=True)
         ui.notify(f"Active Motor: {prof['short_name']} (R₂₅={prof['r_25_ohm']:.3f} Ω)", type="info")
 
@@ -2729,6 +2924,7 @@ def main_page():
         else:
             lbl_protect_pill.set_text("⚠️ Auto-Protect OFF")
             lbl_protect_pill.props("color=orange-9")
+        auto_save_rig_state()
 
     for s_ctrl in (chk_auto_protect, inp_max_curr, inp_min_volt, inp_hb_sec, inp_anom_pct, sel_filter_mode, inp_filter_win):
         s_ctrl.on_value_change(sync_safety_settings)
@@ -2739,10 +2935,21 @@ def main_page():
         lbl_pwm_readout.set_text(f"{pwm_val} µs")
         engine.set_target_pwm(pwm_val)
 
+    def on_cal_factor_change(e):
+        val = float(e.value or 1.0)
+        engine.set_cal_factor(val)
+        auto_save_rig_state()
+
+    def on_ambient_change(e):
+        engine.set_ambient_temp(float(e.value or 25.0))
+        auto_save_rig_state()
+
     slider_pwm.on_value_change(on_pwm_slider_change)
-    inp_cal.on_value_change(lambda e: engine.set_cal_factor(float(e.value or 1.0)))
-    inp_amb.on_value_change(lambda e: engine.set_ambient_temp(float(e.value or 25.0)))
+    inp_cal.on_value_change(on_cal_factor_change)
+    inp_amb.on_value_change(on_ambient_change)
     sel_source.on_value_change(lambda e: engine.set_source_mode(str(e.value)))
+    for conn_ctrl in (inp_com, sel_baud, inp_mqtt_ip, inp_mqtt_port):
+        conn_ctrl.on_value_change(lambda _: auto_save_rig_state())
 
     def on_guided_cal():
         try:
@@ -2753,8 +2960,9 @@ def main_page():
             )
             inp_cal.set_value(new_cal)
             engine.set_cal_factor(new_cal)
-            engine.log_event("INFO", f"Guided calibration updated HX711 factor to {new_cal:.4f} (ref={float(inp_known_mass.value):.1f} g).")
-            ui.notify(f"✅ Updated Calibration Factor to {new_cal:.4f}", type="positive")
+            auto_save_rig_state()
+            engine.log_event("INFO", f"Guided calibration saved HX711 factor {new_cal:.4f} to rig_config.json (ref={float(inp_known_mass.value):.1f} g).")
+            ui.notify(f"✅ Saved Calibration Factor: {new_cal:.4f}", type="positive")
         except Exception as exc:
             ui.notify(f"Calibration Error: {exc}", type="warning")
 
@@ -3123,6 +3331,10 @@ def main_page():
     sel_2d_fps.on_value_change(on_2d_rate_change)
     sel_3d_fps.on_value_change(on_3d_rate_change)
 
+    # All widgets initialized — enable automatic persistence for all subsequent user edits
+    ui_state["suppress_autosave"] = False
+    _latest_rig_cfg.clear()
+    _latest_rig_cfg.update(collect_current_rig_config())
     refresh_live_tick(force=True)
 
 
