@@ -31,3 +31,4 @@ sync_git.bat
 
 # GitHub App credentials
 gha-creds-*.json
+.agents/
