@@ -1,10 +1,6 @@
 # 🚁 Digital Twin Framework for Real-Time Rotor Thrust, Power & 3D Thermal Monitoring in DEP Systems
 
-<p align="center">
-  <img src="Full-Assembly-Rendering.jpg" width="270" alt="DEP Digital Twin CAD Rendering">
-  <img src="test-stand.jpg" width="270" alt="3D-Printed Cantilever Thrust Stand">
-  <img src="Real_Project_Hardware.jpg" width="270" alt="Complete Physical DEP Hardware Test Bench">
-</p>
+![Complete Physical DEP Hardware Test Bench](Real_Project_Hardware.jpg)
 
 A real-time, bidirectional **Cyber-Physical Digital Twin** designed to evaluate Distributed Electric Propulsion (DEP) units for Electric Vertical Takeoff and Landing (eVTOL) aircraft. Built upon the **ISO 23247 reference architecture**, this framework links a 100% 3D-printed horizontal cantilever thrust stand to a multi-threaded Python analytics engine, an exact-CAD 3D thermal solver, closed-loop safety watchdogs, and Ansys Twin Builder over MQTT.
 
@@ -112,6 +108,11 @@ Before wiring the power rail, modify the stock **INA219** module to handle the 1
 ---
 
 ## Phase 2: 3D-Printed Mechanical Cantilever Assembly
+
+<p align="center">
+  <img src="Full-Assembly-Rendering.jpg" width="270" alt="DEP Digital Twin CAD Rendering">
+  <img src="test-stand.jpg" width="270" alt="3D-Printed Cantilever Thrust Stand">
+</p>
 
 All structural parts are 3D-printed in **PLA** (50%+ infill recommended) to damp motor vibration and apply thrust perpendicular to the 5kg straight-bar load cell. STL and Fusion 360 source files are located in `3D_Model/`.
 
