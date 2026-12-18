@@ -11,11 +11,20 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Local telemetry exports & secrets
+# Local telemetry exports, reports & secrets
 dep_telemetry_*.csv
 dep_full_telemetry_*.csv
 dep_snapshot_*.csv
+DEP_Test_Report_*.html
 .env
+
+# Auto-saved local rig config & cached 3D CAD uploads (Main_Code_21.py)
+rig_config.json
+rig_config.json.tmp
+saved_cad/
+
+# Local Git auto-sync helper (remove this line if you want it tracked on GitHub)
+sync_git.bat
 
 # gemini-cli settings
 .gemini/
